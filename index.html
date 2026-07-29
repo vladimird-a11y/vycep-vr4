@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#17110d">
+<title>Výčep VR</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#111;font-family:Arial,sans-serif}
+#hud{position:fixed;z-index:5;left:12px;top:12px;color:#fff;background:#000b;padding:12px;border-radius:12px;max-width:440px;line-height:1.35;backdrop-filter:blur(8px)}
+#hud p{margin:4px 0;font-size:13px}button{margin:4px;padding:8px 10px;border:0;border-radius:8px;font-weight:700;background:#f0c45f;cursor:pointer}
+#tip{position:fixed;z-index:5;right:12px;bottom:12px;color:#fff;background:#000a;padding:10px 12px;border-radius:10px;max-width:390px;font-size:12px;line-height:1.4}
+</style>
+</head>
+<body>
+<div id="hud">
+  <b>🍺 Výčep VR</b>
+  <p id="order">Objednávka: hladinka 500 ml</p>
+  <p>Skóre <span id="score">0</span> | Obslouženo <span id="served">0</span>/8</p>
+  <p>Objem <span id="fill">0</span> ml | Pěna <span id="foam">0</span>% | Ztráty <span id="waste">0</span> ml</p>
+  <p id="msg">Vezmi půllitr a druhou rukou chyť páku pípy.</p>
+  <button id="pour">Držet čepování</button><button id="serve">Podat pivo</button><button id="reset">Nová sklenice</button>
+</div>
+<div id="tip"><b>VR ovládání:</b> levá páčka = volná chůze dopředu, dozadu a do stran; pravá páčka = plynulé otáčení. Půllitr uchop bočním tlačítkem Grip. Předním triggerem se dotkni páky pípy a drž jej – pivo teče i mimo sklenici.</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {VRButton} from 'three/addons/webxr/VRButton.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x17110d);
+scene.fog=new THREE.Fog(0x17110d,5,18);
+
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.01,40);
+camera.position.set(0,1.7,2.7);
+
+const rig=new THREE.Group();
+// Hráč začíná ZA pultem, nikoli uvnitř jeho kolizního objemu.
+// Záporné Z je prostor pro hosty, kladné Z je prostor výčepního.
+rig.position.set(0,0,1.75);
+rig.add(camera);
+scene.add(rig);
+
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.xr.enabled=true;
+renderer.xr.setReferenceSpaceType('local-floor');
+document.body.appendChild(renderer.domElement);
+document.body.appendChild(VRButton.createButton(renderer,{optionalFeatures:['local-floor','bounded-floor','hand-tracking']}));
+
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.target.set(0,1.3,0);controls.enableDamping=true;
+
+scene.add(new THREE.HemisphereLight(0xffe0b0,0x201815,1.5));
+const lamp=new THREE.SpotLight(0xffba68,45,12,Math.PI/4,.6,1.5);lamp.position.set(-2,4,2);lamp.castShadow=true;scene.add(lamp);
+const lamp2=new THREE.PointLight(0xff8c3a,10,7,2);lamp2.position.set(2.5,2.6,-2.8);scene.add(lamp2);
+
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(14,14),new THREE.MeshStandardMaterial({color:0x3b2d26,roughness:.9}));floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+const wallMat=new THREE.MeshStandardMaterial({color:0x4b3021,roughness:.85});
+const backWall=new THREE.Mesh(new THREE.BoxGeometry(10,4,.2),wallMat);backWall.position.set(0,2,-4);scene.add(backWall);
+const leftWall=new THREE.Mesh(new THREE.BoxGeometry(.2,4,8),wallMat);leftWall.position.set(-5,2,0);scene.add(leftWall);
+const rightWall=new THREE.Mesh(new THREE.BoxGeometry(.2,4,8),wallMat);rightWall.position.set(5,2,0);scene.add(rightWall);
+
+const wood=new THREE.MeshStandardMaterial({color:0x5b2c15,roughness:.45});
+const metal=new THREE.MeshStandardMaterial({color:0xbda77e,roughness:.25,metalness:.9});
+const darkMetal=new THREE.MeshStandardMaterial({color:0x282522,metalness:.8,roughness:.3});
+const counter=new THREE.Mesh(new THREE.BoxGeometry(4.8,.18,1.1),wood);counter.position.set(0,.98,0);counter.castShadow=counter.receiveShadow=true;scene.add(counter);
+const front=new THREE.Mesh(new THREE.BoxGeometry(4.8,1.05,.16),wood);front.position.set(0,.48,-.47);scene.add(front);
+const tower=new THREE.Mesh(new THREE.CylinderGeometry(.12,.15,.85,32),metal);tower.position.set(0,1.48,-.17);tower.castShadow=true;scene.add(tower);
+const armPivot=new THREE.Group();armPivot.position.set(0,1.76,-.17);scene.add(armPivot);
+const arm=new THREE.Mesh(new THREE.BoxGeometry(.07,.5,.07),darkMetal);arm.position.y=.25;arm.userData.kind='tap';armPivot.add(arm);
+const handle=new THREE.Mesh(new THREE.CapsuleGeometry(.07,.18,8,16),new THREE.MeshStandardMaterial({color:0x22130a,roughness:.5}));handle.position.y=.58;handle.userData.kind='tap';armPivot.add(handle);
+const nozzle=new THREE.Mesh(new THREE.CylinderGeometry(.02,.025,.25,16),metal);nozzle.position.set(0,1.58,.2);scene.add(nozzle);
+const spout=new THREE.Vector3(0,1.44,.2);
+const tray=new THREE.Mesh(new THREE.BoxGeometry(.9,.05,.55),darkMetal);tray.position.set(0,1.09,.25);scene.add(tray);
+const zone=new THREE.Mesh(new THREE.CylinderGeometry(.28,.28,.02,40),new THREE.MeshStandardMaterial({color:0x2aff77,emissive:0x0b6f31,emissiveIntensity:2,transparent:true,opacity:.55}));zone.position.set(1.45,1.09,.05);zone.userData.kind='serve';scene.add(zone);
+
+// Obraz na stěně s nápisem Výčep VR
+function makeSignTexture(){const c=document.createElement('canvas');c.width=1024;c.height=512;const x=c.getContext('2d');x.fillStyle='#efe2bf';x.fillRect(0,0,c.width,c.height);x.fillStyle='#6a3a1e';x.fillRect(28,28,c.width-56,c.height-56);x.fillStyle='#1a1611';x.fillRect(58,58,c.width-116,c.height-116);x.fillStyle='#f6e7b9';x.textAlign='center';x.font='bold 110px Georgia';x.fillText('Výčep VR',512,245);x.font='52px Georgia';x.fillText('Česká hospoda',512,340);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t}
+const signFrame=new THREE.Mesh(new THREE.BoxGeometry(2.9,1.55,.14),new THREE.MeshStandardMaterial({color:0x4d2411,roughness:.4}));signFrame.position.set(1.1,2.45,-3.84);scene.add(signFrame);
+const sign=new THREE.Mesh(new THREE.PlaneGeometry(2.58,1.25),new THREE.MeshStandardMaterial({map:makeSignTexture(),roughness:.85}));sign.position.set(1.1,2.45,-3.76);scene.add(sign);
+
+// Jednoduché stoly
+for(let i=0;i<5;i++){const t=new THREE.Mesh(new THREE.CylinderGeometry(.45,.45,.08,28),wood);t.position.set(-3.5+(i%2)*2.2,.8,-1.5-Math.floor(i/2)*1.5);scene.add(t);const l=new THREE.Mesh(new THREE.CylinderGeometry(.08,.12,.75,18),darkMetal);l.position.set(t.position.x,.4,t.position.z);scene.add(l)}
+
+let mug,liquid,foamTop,heldController=null,pouring=false,desktop=false,fill=0,foam=0,waste=0,score=0,served=0;
+let mugVelocity=new THREE.Vector3(),mugAngularVelocity=new THREE.Vector3(),mugBroken=false,mugOnCounter=true,lastMugPos=new THREE.Vector3();
+const ui={score:document.querySelector('#score'),served:document.querySelector('#served'),fill:document.querySelector('#fill'),foam:document.querySelector('#foam'),waste:document.querySelector('#waste'),msg:document.querySelector('#msg'),order:document.querySelector('#order')};
+const orders=[['hladinka',500,18,32],['šnyt',300,35,55],['mlíko',240,70,95],['čochtan',480,2,12]];let order=orders[0];
+
+function createMug(){
+  if(mug)scene.remove(mug);
+  mugBroken=false;mugOnCounter=true;mugVelocity.set(0,0,0);mugAngularVelocity.set(0,0,0);
+  mug=new THREE.Group();mug.userData.kind='mug';
+  const glassMat=new THREE.MeshPhysicalMaterial({color:0xffffff,transmission:.9,transparent:true,opacity:.45,roughness:.08,thickness:.02});
+  const glass=new THREE.Mesh(new THREE.CylinderGeometry(.105,.088,.32,32,1,true),glassMat);glass.position.y=.16;mug.add(glass);
+  const bottom=new THREE.Mesh(new THREE.CylinderGeometry(.09,.09,.018,32),glassMat);bottom.position.y=.01;mug.add(bottom);
+  const handleCurve=new THREE.CatmullRomCurve3([new THREE.Vector3(.10,.25,0),new THREE.Vector3(.18,.25,0),new THREE.Vector3(.20,.11,0),new THREE.Vector3(.10,.08,0)]);
+  mug.add(new THREE.Mesh(new THREE.TubeGeometry(handleCurve,18,.017,8,false),glassMat));
+  liquid=new THREE.Mesh(new THREE.CylinderGeometry(.09,.078,.01,32),new THREE.MeshPhysicalMaterial({color:0xd88913,transparent:true,opacity:.88,roughness:.2}));liquid.position.y=.02;mug.add(liquid);
+  foamTop=new THREE.Mesh(new THREE.CylinderGeometry(.091,.08,.012,32),new THREE.MeshStandardMaterial({color:0xffedc8,roughness:.8}));foamTop.visible=false;mug.add(foamTop);
+  // rovně pod pípou
+  mug.position.set(0,1.12,.2);mug.rotation.set(0,0,0);
+  mug.traverse(o=>{if(o.isMesh)o.userData.root=mug});scene.add(mug);
+  fill=foam=waste=0;heldController=null;lastMugPos.copy(mug.position);update();
+  ui.msg.textContent='Nová sklenice stojí rovně pod pípou.';
+}
+function update(){const r=Math.min(fill/500,1),h=Math.max(.004,.275*r);liquid.scale.y=h/.01;liquid.position.y=.015+h/2;foamTop.visible=fill>20&&foam>1;foamTop.scale.y=(.012+.05*foam/100)/.012;foamTop.position.y=Math.min(.305,.02+h+.02);ui.fill.textContent=Math.round(fill);ui.foam.textContent=Math.round(foam);ui.waste.textContent=Math.round(waste);ui.score.textContent=score;ui.served.textContent=served}
+function setOrder(){order=served>2?orders[Math.floor(Math.random()*orders.length)]:orders[Math.min(orders.length-1,Math.floor(served/2))];ui.order.textContent=`Objednávka: ${order[0]} ${order[1]} ml`}
+function isMugOnServeZone(){const p=new THREE.Vector3();mug.getWorldPosition(p);return p.distanceTo(zone.position)<.30&&p.y>1.0&&p.y<1.28}
+function serveBeer(){
+  if(!isMugOnServeZone()){ui.msg.textContent='Pivo musíš položit na zelený tácek.';return;}
+  const e=Math.abs(fill-order[1]);
+  let pts=Math.max(0,55-e*.18)+(foam>=order[2]&&foam<=order[3]?30:Math.max(0,30-Math.min(Math.abs(foam-order[2]),Math.abs(foam-order[3]))*1.2))+15;
+  pts=Math.round(Math.max(0,Math.min(100,pts)));score+=pts;served++;
+  ui.msg.textContent=pts>=90?`Perfektní pivo: ${pts} %`:`Hodnocení hosta: ${pts} %`;
+  setOrder();setTimeout(createMug,900);update();
+}
+function metrics(){const p=new THREE.Vector3(),q=new THREE.Quaternion();mug.getWorldPosition(p);mug.getWorldQuaternion(q);const up=new THREE.Vector3(0,1,0).applyQuaternion(q),tilt=THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(up.y,-1,1))),mouth=new THREE.Vector3(0,.31,0).applyQuaternion(q).add(p);return{tilt,h:Math.hypot(mouth.x-spout.x,mouth.z-spout.z),v:spout.y-mouth.y}}
+const drops=[],dropGeo=new THREE.SphereGeometry(.012,8,8),beerMat=new THREE.MeshStandardMaterial({color:0xd88913});
+function drop(){const d=new THREE.Mesh(dropGeo,beerMat);d.position.copy(spout);d.userData.v=-1.3-Math.random()*.4;scene.add(d);drops.push(d)}
+function stepBeer(dt){const active=pouring||desktop;armPivot.rotation.x=THREE.MathUtils.lerp(armPivot.rotation.x,active?.55:0,.2);if(active){for(let i=0;i<Math.ceil(dt*70);i++)drop();const m=metrics();if(m.h<.14&&m.v>-.05&&m.v<.55){fill+=185*dt;const good=m.tilt>=30&&m.tilt<=55;foam=Math.min(100,foam+((Math.max(0,m.v-.08)*2)+(good?.15:.7))*17*dt);if(fill>500)waste+=(fill-500)*.1}else waste+=150*dt;update()}for(let i=drops.length-1;i>=0;i--){const d=drops[i];d.userData.v-=3.2*dt;d.position.y+=d.userData.v*dt;if(d.position.y<1.18){scene.remove(d);drops.splice(i,1)}}foam=Math.max(0,foam-dt*.35)}
+
+
+function spillBeer(dt){
+  if(!mug||fill<=0||mugBroken)return;
+  const q=new THREE.Quaternion();mug.getWorldQuaternion(q);
+  const up=new THREE.Vector3(0,1,0).applyQuaternion(q);
+  const tilt=THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(up.y,-1,1)));
+  if(tilt>72){
+    const rate=THREE.MathUtils.lerp(80,420,THREE.MathUtils.clamp((tilt-72)/90,0,1));
+    const amount=Math.min(fill,rate*dt);fill-=amount;waste+=amount;
+    for(let i=0;i<Math.ceil(amount/8);i++)drop();
+    update();
+  }
+}
+function shatterMug(){
+  if(mugBroken)return;mugBroken=true;waste+=fill;fill=0;foam=0;update();
+  const p=new THREE.Vector3();mug.getWorldPosition(p);scene.remove(mug);
+  const shardMat=new THREE.MeshPhysicalMaterial({color:0xffffff,transmission:.7,transparent:true,opacity:.5,roughness:.12});
+  for(let i=0;i<12;i++){
+    const shard=new THREE.Mesh(new THREE.TetrahedronGeometry(.03+Math.random()*.035),shardMat);
+    shard.position.copy(p);shard.position.x+=(Math.random()-.5)*.18;shard.position.z+=(Math.random()-.5)*.18;shard.position.y=.025;
+    shard.rotation.set(Math.random()*3,Math.random()*3,Math.random()*3);scene.add(shard);setTimeout(()=>scene.remove(shard),5000);
+  }
+  ui.msg.textContent='Sklenice se rozbila. Objevuje se nová.';setTimeout(createMug,800);
+}
+function mugPhysics(dt){
+  if(!mug||heldController||mugBroken)return;
+  const p=mug.position;
+  mugVelocity.y-=9.81*dt;
+  p.addScaledVector(mugVelocity,dt);
+  mug.rotation.x+=mugAngularVelocity.x*dt;mug.rotation.y+=mugAngularVelocity.y*dt;mug.rotation.z+=mugAngularVelocity.z*dt;
+  mugAngularVelocity.multiplyScalar(Math.pow(.35,dt));
+  // deska pultu
+  const onCounter=Math.abs(p.x)<2.4&&p.z>-0.55&&p.z<0.55;
+  const counterTop=1.08;
+  if(onCounter&&p.y<counterTop){p.y=counterTop;mugVelocity.y=0;mugVelocity.x*=.72;mugVelocity.z*=.72;mugAngularVelocity.multiplyScalar(.65);}
+  // zelený tácek
+  const dz=Math.hypot(p.x-zone.position.x,p.z-zone.position.z);
+  if(dz<.30&&p.y<1.11){p.y=1.11;mugVelocity.set(0,0,0);mugAngularVelocity.multiplyScalar(.4)}
+  // podlaha = rozbití
+  if(p.y<.18)shatterMug();
+}
+function createHand(side){
+  const hand=new THREE.Group();
+  const skin=new THREE.MeshStandardMaterial({color:side==='left'?0xd7a17c:0xd7a17c,roughness:.8});
+  const palm=new THREE.Mesh(new THREE.BoxGeometry(.09,.035,.12),skin);palm.position.set(0,0,-.06);hand.add(palm);
+  const thumb=new THREE.Group();thumb.position.set(side==='left'?-.055:.055,-.005,-.04);thumb.rotation.z=side==='left'?.7:-.7;hand.add(thumb);
+  const thumbSeg=new THREE.Mesh(new THREE.CapsuleGeometry(.012,.045,4,8),skin);thumbSeg.rotation.x=Math.PI/2;thumb.add(thumbSeg);
+  hand.userData.fingers=[];
+  const xs=[-.032,-.011,.011,.032];
+  for(let i=0;i<4;i++){
+    const fg=new THREE.Group();fg.position.set(xs[i],0,-.115);hand.add(fg);
+    const s1=new THREE.Mesh(new THREE.CapsuleGeometry(.010,.04,4,8),skin);s1.rotation.x=Math.PI/2;s1.position.z=-.025;fg.add(s1);
+    const joint=new THREE.Group();joint.position.z=-.05;fg.add(joint);
+    const s2=new THREE.Mesh(new THREE.CapsuleGeometry(.009,.032,4,8),skin);s2.rotation.x=Math.PI/2;s2.position.z=-.018;joint.add(s2);
+    hand.userData.fingers.push({fg,joint});
+  }
+  hand.scale.setScalar(1.15);
+  return hand;
+}
+
+const controllers=[];
+const controllerGrips=[];
+function buildController(i){
+  const c=renderer.xr.getController(i);c.userData.index=i;c.userData.selecting=false;c.userData.handedness='';scene.add(c);
+  c.addEventListener('connected',e=>{c.userData.handedness=e.data.handedness||'';});
+  const grip=renderer.xr.getControllerGrip(i);scene.add(grip);controllerGrips.push(grip);
+  const hand=createHand(i===0?'left':'right');hand.position.set(0,0,-.03);grip.add(hand);c.userData.hand=hand;
+  c.addEventListener('squeezestart',()=>onGripStart(c));
+  c.addEventListener('squeezeend',()=>onGripEnd(c));
+  c.addEventListener('selectstart',()=>onTriggerStart(c));
+  c.addEventListener('selectend',()=>onTriggerEnd(c));
+  controllers.push(c);
+}
+buildController(0);buildController(1);
+
+function handWorldPosition(c){const p=new THREE.Vector3();c.getWorldPosition(p);return p}
+function nearObject(c,obj,r=.18){const p=handWorldPosition(c),q=new THREE.Vector3();obj.getWorldPosition(q);return p.distanceTo(q)<r}
+function onGripStart(c){
+  c.userData.selecting=true;
+  if(!heldController&&nearObject(c,mug,.24)){
+    // odhad rychlosti při následném puštění
+    c.attach(mug);mug.position.set(0,-.03,-.16);mug.rotation.set(0,0,0);heldController=c;c.userData.grab='mug';
+    mugVelocity.set(0,0,0);mugAngularVelocity.set(0,0,0);ui.msg.textContent='Půllitr držíš Gripem.';
+  }
+}
+function onGripEnd(c){
+  c.userData.selecting=false;
+  if(c.userData.grab==='mug'){
+    const before=new THREE.Vector3();mug.getWorldPosition(before);scene.attach(mug);heldController=null;
+    const gp=getGamepad(c);const poseVel=c.userData.lastVelocity||new THREE.Vector3();mugVelocity.copy(poseVel);mugAngularVelocity.set((Math.random()-.5)*2,(Math.random()-.5)*2,(Math.random()-.5)*2);
+  }
+  c.userData.grab=null;
+}
+function onTriggerStart(c){
+  c.userData.triggerHeld=true;
+  updateTapInteraction();
+}
+function onTriggerEnd(c){
+  c.userData.triggerHeld=false;
+  c.userData.tap=false;
+  updateTapInteraction();
+}
+function updateTapInteraction(){
+  let anyTap=false;
+  for(const c of controllers){
+    // Větší dotyková oblast, aby bylo možné páku přirozeně nahmatat rukou.
+    const touchingTap=nearObject(c,handle,.42)||nearObject(c,arm,.42);
+    c.userData.tap=!!c.userData.triggerHeld&&touchingTap;
+    anyTap=anyTap||c.userData.tap;
+  }
+  if(anyTap&&!pouring)ui.msg.textContent='Páku držíš triggerem – pivo teče.';
+  pouring=anyTap;
+}
+function animateHands(){
+  for(const c of controllers){const h=c.userData.hand;if(!h)continue;const curl=c.userData.selecting?1:0;h.userData.fingers.forEach((f,idx)=>{f.fg.rotation.x=THREE.MathUtils.lerp(f.fg.rotation.x,-1.0*curl,.35);f.joint.rotation.x=THREE.MathUtils.lerp(f.joint.rotation.x,-1.2*curl,.35)});}
+}
+
+function getInputSource(handedness){
+  const session=renderer.xr.getSession();
+  if(!session)return null;
+  return [...session.inputSources].find(src=>src.gamepad&&src.handedness===handedness)||null;
+}
+function deadzone(v,d=.14){return Math.abs(v)<d?0:(v-Math.sign(v)*d)/(1-d)}
+function getStick(source){
+  const axes=source?.gamepad?.axes||[];
+  // Quest Touch se podle verze prohlížeče hlásí buď na osách 2/3, nebo 0/1.
+  const pairs=[];
+  if(axes.length>=4)pairs.push([axes[2]||0,axes[3]||0]);
+  if(axes.length>=2)pairs.push([axes[0]||0,axes[1]||0]);
+  if(!pairs.length)return{x:0,y:0};
+  const best=pairs.reduce((a,b)=>(Math.abs(b[0])+Math.abs(b[1])>Math.abs(a[0])+Math.abs(a[1])?b:a));
+  return{x:deadzone(best[0]),y:deadzone(best[1])};
+}
+function playerForwardAndRight(){
+  // Směr se odvozuje od skutečného směru hlavy v headsetu, ne od desktopové kamery.
+  const xrCam=renderer.xr.getCamera(camera);
+  const forward=new THREE.Vector3();
+  xrCam.getWorldDirection(forward);forward.y=0;
+  if(forward.lengthSq()<.0001)forward.set(0,0,-1);else forward.normalize();
+  const right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize();
+  return{forward,right};
+}
+function collidesWithBar(p){
+  // Pult je pevná překážka, ale lze jej obejít z obou stran.
+  return Math.abs(p.x)<2.72&&p.z>-0.78&&p.z<0.72;
+}
+function rotateAroundHead(angle){
+  if(Math.abs(angle)<.000001)return;
+  const xrCam=renderer.xr.getCamera(camera);
+  const before=new THREE.Vector3();xrCam.getWorldPosition(before);
+  rig.rotation.y+=angle;
+  rig.updateMatrixWorld(true);
+  const after=new THREE.Vector3();xrCam.getWorldPosition(after);
+  rig.position.x+=before.x-after.x;
+  rig.position.z+=before.z-after.z;
+}
+function locomotion(dt){
+  if(!renderer.xr.isPresenting)return;
+  const left=getStick(getInputSource('left'));
+  const right=getStick(getInputSource('right'));
+  const moveSpeed=2.0;
+  const turnSpeed=2.25;
+  const dirs=playerForwardAndRight();
+  const delta=dirs.forward.multiplyScalar(-left.y*moveSpeed*dt)
+    .add(dirs.right.multiplyScalar(left.x*moveSpeed*dt));
+  const next=rig.position.clone().add(delta);
+  next.x=THREE.MathUtils.clamp(next.x,-4.55,4.55);
+  next.z=THREE.MathUtils.clamp(next.z,-3.45,3.45);
+  if(!collidesWithBar(next))rig.position.copy(next);
+  rotateAroundHead(-right.x*turnSpeed*dt);
+}
+function pollControllerButtons(){
+  const session=renderer.xr.getSession();
+  if(!session)return;
+  for(const c of controllers){
+    const handed=c.userData.handedness;
+    const src=[...session.inputSources].find(x=>x.gamepad&&x.handedness===handed);
+    if(!src)continue;
+    const trigger=src.gamepad.buttons?.[0]?.pressed||false;
+    c.userData.triggerHeld=trigger;
+  }
+  updateTapInteraction();
+}
+function trackControllerVelocity(dt){for(const c of controllers){const p=new THREE.Vector3();c.getWorldPosition(p);if(c.userData.prevPos){c.userData.lastVelocity=p.clone().sub(c.userData.prevPos).divideScalar(Math.max(dt,.001))}c.userData.prevPos=p}}
+function autoServeCheck(){if(heldController||fill<80||mugBroken)return;if(isMugOnServeZone())serveBeer()}
+
+
+renderer.xr.addEventListener('sessionstart',()=>{
+  // WebXR přepíše pozici kamery podle skutečné výšky hlavy. Rig zůstává na podlaze
+  // a hráč je umístěn do pracovního prostoru za pultem.
+  rig.position.set(0,0,1.75);rig.rotation.set(0,0,0);
+  ui.msg.textContent='Levá páčka: chůze. Pravá páčka: otáčení. Jsi za pultem.';
+});
+
+document.querySelector('#pour').addEventListener('pointerdown',()=>desktop=true);
+renderer.xr.addEventListener('sessionstart',()=>{
+  // WebXR přepíše pozici kamery podle skutečné výšky hlavy. Rig zůstává na podlaze
+  // a hráč je umístěn do pracovního prostoru za pultem.
+  rig.position.set(0,0,1.75);rig.rotation.set(0,0,0);
+  ui.msg.textContent='Levá páčka: chůze. Pravá páčka: otáčení. Jsi za pultem.';
+});
+
+document.querySelector('#pour').addEventListener('pointerup',()=>desktop=false);
+renderer.xr.addEventListener('sessionstart',()=>{
+  // WebXR přepíše pozici kamery podle skutečné výšky hlavy. Rig zůstává na podlaze
+  // a hráč je umístěn do pracovního prostoru za pultem.
+  rig.position.set(0,0,1.75);rig.rotation.set(0,0,0);
+  ui.msg.textContent='Levá páčka: chůze. Pravá páčka: otáčení. Jsi za pultem.';
+});
+
+document.querySelector('#pour').addEventListener('pointerleave',()=>desktop=false);document.querySelector('#serve').onclick=serveBeer;document.querySelector('#reset').onclick=createMug;
+addEventListener('keydown',e=>{if(e.code==='Space')desktop=true;if(e.code==='KeyA')mug.rotation.z+=.08;if(e.code==='KeyD')mug.rotation.z-=.08;if(e.code==='Enter')serveBeer()});addEventListener('keyup',e=>{if(e.code==='Space')desktop=false});
+
+createMug();setOrder();
+let last=performance.now(),serveTimer=0;
+renderer.setAnimationLoop(()=>{const n=performance.now(),dt=Math.min(.04,(n-last)/1000);last=n;if(!renderer.xr.isPresenting)controls.update();locomotion(dt);pollControllerButtons();trackControllerVelocity(dt);animateHands();stepBeer(dt);spillBeer(dt);mugPhysics(dt);serveTimer-=dt;if(serveTimer<=0){autoServeCheck();serveTimer=.35}renderer.render(scene,camera)});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body>
+</html>
